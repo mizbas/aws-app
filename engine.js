@@ -63,7 +63,12 @@ T.mockScore = (ids, sel) => {
 };
 
 // 記録。知っている項目だけを、型を確かめて取り込む
-T.blank = () => ({ v: 1, date: '', les: {}, q: {}, t: {}, days: {}, mocks: [], run: null, mock: null, last: null });
+// ほかの学習アプリの記録も同じ形なので、名札で見分ける。名札のない古い記録は、知らない番号があれば別のアプリのものとみなす
+T.app = 'aws-clf';
+T.foreign = o => o.app ? o.app !== T.app : [...Object.keys(o.q || {}).map(k => T.byId[k]), ...Object.keys(o.les || {}).map(k => T.lessons.find(l => l.id === k))].some(x => !x);
+// 選択肢の並びと正解の控え。回答は選択肢の番号で残すので、変わった問題を含む途中の記録は使わない
+T.sig = ids => { let h = 0; for (const c of JSON.stringify(ids.map(i => [T.byId[i].opts, T.byId[i].ans]))) h = (Math.imul(h, 31) + c.codePointAt(0)) | 0; return h; };
+T.blank = () => ({ v: 1, app: T.app, date: '', les: {}, q: {}, t: {}, days: {}, mocks: [], run: null, mock: null, last: null });
 T.clean = o => {
   const s = T.blank(); if (!o || typeof o !== 'object' || Array.isArray(o)) return s;
   const int = (v, lo = 0, hi = 1e9) => Number.isInteger(v) && v >= lo && v <= hi, dt = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && T.addDays(v, 0) === v ? v : null;
@@ -78,10 +83,11 @@ T.clean = o => {
   if (Array.isArray(o.mocks)) s.mocks = o.mocks.filter(m => m && dt(m.d) && int(m.n, 1, 99) && int(m.s, 0, m.n)).map(m => ({ d: m.d, s: m.s, n: m.n })).slice(-30);
   const r = o.run, rl = ids(r?.ids);
   if (rl.length && rl.length === r.ids.length && int(r.i, 0, rl.length - 1) && Number.isInteger(r.seed)) s.run = { ids: rl, i: r.i, seed: r.seed, sel: pick(rl[r.i], r.sel), done: ['ok', 'ng', 'peek'].includes(r.done) ? r.done : '', title: (typeof r.title === 'string' && r.title || '練習').slice(0, 40), back: typeof r.back === 'string' && /^[a-z]+(-[\d.]+)?$/.test(r.back) ? r.back : 'home', lesson: T.lessons.some(l => l.id === r.lesson) ? r.lesson : '', ok: ids(r.ok), miss: ids(r.miss) };
-  if (s.run?.done && s.run.done !== 'peek') { const g = T.good(T.byId[rl[s.run.i]], s.run.sel); if (g !== (s.run.done === 'ok')) s.run.done = ''; }
+  if (s.run?.done && s.run.done !== 'peek') { const g = T.good(T.byId[rl[s.run.i]], s.run.sel); if (g !== (s.run.done === 'ok')) { const id = rl[s.run.i]; s.run.done = ''; s.run.ok = s.run.ok.filter(x => x !== id); s.run.miss = s.run.miss.filter(x => x !== id); } }
   const mk = m => { const l = ids(m?.ids); return l.length && l.length === m.ids.length && Number.isInteger(m.seed) ? { ids: l, seed: m.seed, sel: picks(l, m.sel) } : null; };
   const m = mk(o.mock); if (m && Number.isFinite(o.mock.end)) s.mock = { ...m, end: o.mock.end, i: int(o.mock.i, 0, m.ids.length - 1) ? o.mock.i : 0, flag: Object.fromEntries(m.ids.filter(i => o.mock.flag?.[i]).map(i => [i, 1])) };
   const la = mk(o.last); if (la && dt(o.last.d)) s.last = { ...la, d: o.last.d };
+  for (const k of ['run', 'mock', 'last']) if (s[k]) { const g = T.sig(s[k].ids); if (o[k].sig !== undefined && o[k].sig !== g) s[k] = null; else s[k].sig = g; }
   return s;
 };
 

@@ -5,12 +5,14 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 // ほかの学習アプリ。Javaは、できたらここに足す
 const APPS = [['テスト仕様書ドリル', 'JSTQB Foundation Level', 'https://mizbas.github.io/jstqb-app/'], ['簿記の伝票ドリル', '日商簿記3級', 'https://mizbas.github.io/boki-app/']];
 
+// 問題のファイルが1つでも欠けたまま動くと、その章の記録を消して保存してしまう。始めずに止める
+if (T.chapters.length < 4) { main.innerHTML = '<p class="wrap err">問題を読み込めませんでした。通信できる場所で、もう一度開いてください。記録は残っています。</p>'; throw new Error('問題のファイルが足りない'); }
 let st = T.blank(), canSave = true;
 try { st = T.clean(JSON.parse(localStorage.getItem(KEY))); } catch { }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); canSave = true; } catch { canSave = false; } };
+const save = () => { for (const k of ['run', 'mock', 'last']) if (st[k]) st[k].sig ??= T.sig(st[k].ids); try { localStorage.setItem(KEY, JSON.stringify(st)); canSave = true; } catch { canSave = false; } };
 save();
 const today = () => T.day(), seed = () => Math.floor(Math.random() * 2 ** 31);
-const learned = (id, good) => { const k = T.byId[id].lo; st.t[k] = [...(st.t[k] || []), good ? 1 : 0].slice(-10); st.q[id] = T.learn(st.q[id], good, today()); st.days[today()] = (st.days[today()] || 0) + 1; };
+const learned = (id, good, d = today()) => { const k = T.byId[id].lo; st.t[k] = [...(st.t[k] || []), good ? 1 : 0].slice(-10); st.q[id] = T.learn(st.q[id], good, d); st.days[d] = (st.days[d] || 0) + 1; };
 const ask = (msg, yes) => new Promise(done => { const d = $('#ask'); let r = false; $('#askText').textContent = msg; $('#askYes').textContent = yes; $('#askYes').onclick = () => { r = true; d.close(); }; $('#askNo').onclick = () => d.close(); d.onclose = () => done(r); d.showModal(); });
 const put = (html, keep) => { main.innerHTML = (canSave ? '' : '<p class="wrap err">このブラウザでは記録を保存できません。プライベートモードなら解除してください。</p>') + html; if (!keep) { scrollTo(0, 0); const h = $('h1', main); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } } };
 // rep：履歴を増やさずに移る。「戻る」で前の画面へ抜けられるようにする
@@ -21,7 +23,7 @@ let screen = '', drawn = '';
 const tidy = h => h.replace(/<tr><(td|th)>([^<]{2,7})<\//g, '<tr><$1 class="nw">$2</');
 // ---- 問題の用紙。分野の名前は答えのヒントになるので、採点してから出す
 const sheet = (q, sel, sd0, { no, done, res = '', acts = '' }) => {
-  const multi = q.ans.length > 1, good = T.good(q, sel);
+  const multi = q.ans.length > 1;
   return `<form class="sheet ${done ? 'done' : ''}" data-q="${q.id}"><div class="meta"><div><b>${no}</b></div><div>${done ? T.los[q.lo] : `分野${q.ch}`}</div><div>${multi ? `${q.ans.length}つ選ぶ` : '1つ選ぶ'}</div></div>
   <div class="body"><p class="q">${esc(q.text)}</p></div>
   <fieldset class="opts"><legend class="vh">選択肢</legend><div class="hd" aria-hidden="true"><span>選択</span><span>内容</span><span>判定</span></div>
@@ -41,7 +43,7 @@ const start = async (ids, title, back, lesson = '') => {
   st.run = { ids, i: 0, seed: seed(), sel: [], done: '', title, back, lesson, ok: [], miss: [] }; save(); go('play');
 };
 const play = keep => {
-  const r = st.run; if (!r) return go('home');
+  const r = st.run; if (!r) return go('home', true);
   const q = T.byId[r.ids[r.i]], n = r.ids.length, end = r.i + 1 >= n;
   const res = !r.done ? '' : r.done === 'peek' ? `<div class="res" role="status"><h2>答えと解説</h2><p>成績には数えていません。明日の復習に入れました。</p>${ref(q)}</div>`
     : `<div class="res ${r.done === 'ok' ? 'yes' : 'no'}" role="status"><h2>${r.done === 'ok' ? '正解' : '不正解'}</h2>${r.done === 'ok' ? '' : `<p>${T.hint(q, r.sel)}明日の復習に入れました。</p>`}${ref(q)}</div>`;
@@ -84,10 +86,10 @@ const exam = keep => {
   ${sheet(q, sel, m.seed, { no: `${m.i + 1}/${m.ids.length}`, acts: `<div class="acts"><button class="btn" type="button" data-do="jump" data-i="${m.i - 1}" ${m.i ? '' : 'disabled'}>前へ</button><button class="btn main" type="button" data-do="jump" data-i="${m.i + 1}" ${m.i + 1 < m.ids.length ? '' : 'disabled'}>次へ</button><button class="quiet" type="button" data-do="flag" aria-pressed="${!!m.flag[q.id]}">${m.flag[q.id] ? '見直しの印を外す' : 'あとで見直す'}</button></div>` })}</div>`, keep);
 };
 const submit = () => {
-  const m = st.mock, s = T.mockScore(m.ids, m.sel);
-  s.ok.forEach(id => learned(id, true)); s.ng.forEach(id => learned(id, false));
-  st.last = { ids: m.ids, seed: m.seed, sel: Object.fromEntries(Object.entries(m.sel).filter(x => x[1].length)), d: today() };
-  st.mocks = [...st.mocks, { d: today(), s: s.score, n: m.ids.length }].slice(-30); st.mock = null; save(); if ($('#ask').open) $('#ask').close(); go('result', true);
+  const m = st.mock, s = T.mockScore(m.ids, m.sel), d = T.day(new Date(Math.min(Date.now(), m.end))); // 時間切れのあとで開いたときは、終わった日の記録にする
+  s.ok.forEach(id => learned(id, true, d)); s.ng.forEach(id => learned(id, false, d));
+  st.last = { ids: m.ids, seed: m.seed, sel: Object.fromEntries(Object.entries(m.sel).filter(x => x[1].length)), d };
+  st.mocks = [...st.mocks, { d, s: s.score, n: m.ids.length }].slice(-30); st.mock = null; save(); if ($('#ask').open) $('#ask').close(); go('result', true);
 };
 const result = () => {
   const m = st.last; if (!m) return go('mock', true); const s = T.mockScore(m.ids, m.sel), n = m.ids.length;
@@ -123,7 +125,7 @@ const home = () => {
 const lessons = () => put(`<div class="wrap"><h1>レッスン</h1>${T.chapters.map(c => `<h2>分野${c.no} ${c.name}</h2><ul class="rows">${T.lessons.filter(l => l.ch === c.no).map(l => row('#lesson-' + l.id, l.title, T.los[l.lo] === l.title ? '' : T.los[l.lo], st.les[l.id] ? '済' : '', 'k')).join('')}</ul>`).join('')}<ul class="rows">${row('#services', 'サービス早見表', '', '見る')}</ul>${T.chapters.length < 4 ? `<p class="small">分野${[1, 2, 3, 4].filter(n => !T.chapters.some(c => c.no === n)).join('、')}は準備中です。</p>` : ''}</div>`);
 const services = () => put(`<div class="wrap"><h1>サービス早見表</h1><p>レッスンと問題に出てくるサービスです。</p>${T.services.map(([g, a]) => `<h2>${g}</h2><table class="svc"><tbody>${a.map(([n, d]) => `<tr><td><b>${n}</b></td><td>${d}</td></tr>`).join('')}</tbody></table>`).join('')}</div>`);
 const lesson = id => {
-  const l = T.lessons.find(x => x.id === id); if (!l) return go('lessons');
+  const l = T.lessons.find(x => x.id === id); if (!l) return go('lessons', true);
   put(`<div class="wrap"><p class="small">試験ガイドのタスク${l.lo.slice(0, 3)}${T.los[l.lo] === l.title ? '' : '　' + T.los[l.lo]}</p><h1>${l.title}</h1>${tidy(l.body)}<p class="small">参考：${link(l.lo)}（AWSの公式文書）</p><div class="acts"><button class="btn main" data-do="lq" data-id="${id}">確認問題を${T.lessonQs(l).length}問解く</button><a class="btn" href="#lessons">一覧へ</a></div></div>`);
 };
 const practice = () => put(`<div class="wrap"><h1>分野別の練習</h1><p>右の数字は、解いたことのある問題の数です。</p>${T.chapters.map(c => `<h2>分野${c.no} ${c.name}</h2><ul class="rows"><li><button data-do="ch" data-id="${c.no}"><span class="t"><span class="n">分野全体から10問</span><small>まだ解いていない問題を先に出します</small></span><span class="v k">始める</span></button></li>${Object.keys(c.los).map(k => { const a = c.questions.filter(q => q.lo === k), h = st.t[k] || []; return `<li><button data-do="lo" data-id="${k}"><span class="t"><span class="n">${T.los[k]}</span>${h.length ? `<small>直近${h.length}回の正解率 ${Math.round(h.filter(Boolean).length / h.length * 100)}%</small>` : ''}</span><span class="v">${a.filter(q => st.q[q.id]?.n).length}/${a.length}</span></button></li>`; }).join('')}</ul>`).join('')}</div>`);
@@ -161,14 +163,14 @@ const DO = {
   submit: async () => { const m = st.mock, no = m.ids.map((id, i) => T.state(T.byId[id], m.sel[id]) === 'full' ? 0 : i + 1).filter(Boolean); if (await ask(no.length ? `${no.join('、')}問目の選択が終わっていません。このまま採点すると、その問題は0点です。` : '全部の問題を選びました。採点しますか？', '採点する') && st.mock) submit(); },
   copy: async () => { const t = JSON.stringify(st), o = $('#out'); o.value = t; try { await navigator.clipboard.writeText(t); $('#copied').textContent = 'コピーしました。'; } catch { o.hidden = false; o.select(); $('#copied').textContent = '自動でコピーできませんでした。下の文字をすべて選んでコピーしてください。'; } },
   file: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(st)], { type: 'application/json' })); a.download = `aws-clf-kiroku-${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e3); },
-  load: async () => { let o; try { o = JSON.parse($('#in').value); } catch { } if (!o || o.v !== 1 || typeof o.q !== 'object' || !o.les) { $('#inErr').textContent = $('#in').value.trim() ? 'このアプリの記録として読めませんでした。全部コピーできているか確かめてください。' : '記録を貼り付けてください。'; return; } if (await ask('この端末の今の記録は消え、貼り付けた記録に入れ替わります。', '入れ替える')) { st = T.clean(o); save(); go('home'); } },
+  load: async () => { let o; try { o = JSON.parse($('#in').value); } catch { } if (!o || o.v !== 1 || typeof o.q !== 'object' || !o.les || T.foreign(o)) { $('#inErr').textContent = $('#in').value.trim() ? 'このアプリの記録として読めませんでした。全部コピーできているか確かめてください。' : '記録を貼り付けてください。'; return; } if (await ask('この端末の今の記録は消え、貼り付けた記録に入れ替わります。', '入れ替える')) { st = T.clean(o); save(); go('home'); } },
   wipe: async () => { if (await ask('この端末の記録をすべて消します。元に戻せません。', '消す')) { st = T.blank(); save(); go('home'); } }
 };
 document.addEventListener('click', e => { const a = e.target.closest('a[href^="#"]'); if (a && a.getAttribute('href') === location.hash) { e.preventDefault(); return route(); } const b = e.target.closest('[data-do]'); if (b && !b.disabled) DO[b.dataset.do](b); });
 document.addEventListener('submit', e => { e.preventDefault(); if (location.hash === '#play' && e.target.matches('.sheet')) check(e.target); });
 document.addEventListener('change', e => {
   if (e.target.id === 'date') { st.date = e.target.value; save(); return; }
-  if (e.target.id === 'up') { const f = e.target.files[0]; if (f) f.text().then(t => { $('#in').value = t; $('#inErr').textContent = ''; $('#in').focus(); }); return; }
+  if (e.target.id === 'up') { const f = e.target.files[0]; e.target.value = ''; if (f) f.text().then(t => { $('#in').value = t; $('#inErr').textContent = ''; $('#in').focus(); }); return; }
   if (e.target.name !== 'o') return;
   const f = e.target.closest('form'), q = T.byId[f.dataset.q], ex = location.hash === '#exam'; let sel = readSel(f), msg = '';
   if (T.state(q, sel) === 'over') { e.target.checked = false; msg = T.warn(q, sel) + '変えるときは、先にどれかを外してください。'; sel = readSel(f); }
@@ -185,5 +187,7 @@ addEventListener('storage', e => { if (e.key !== KEY && e.key !== null) return; 
 addEventListener('pageshow', e => { if (e.persisted) { reload(); route(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && drawn !== today() && LIST.includes(screen)) route(); });
 addEventListener('hashchange', route); route();
+// 結果の画面は1つ前と同じ番地なので、「戻る」で hashchange が起きない
+addEventListener('popstate', () => { if (screen === 'done') route(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 }

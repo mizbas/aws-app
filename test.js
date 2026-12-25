@@ -63,9 +63,16 @@ eq(T.mockScore(['111d'], { '111d': [0] }), { ok: [], ng: [], none: ['111d'], sco
 for (const x of [null, 1, 'a', [], {}, { q: 1, t: 1, mocks: {}, run: 1, mock: 'x', days: 3 }, { run: { ids: ['x'], i: 0, seed: 1 } }, { q: { '111a': { n: -1, ok: 5 } } }]) eq(T.clean(x), T.blank(), 'こわれた記録 ' + JSON.stringify(x));
 { const s = T.blank(); s.date = '2027-06-20'; s.les['1.1.1'] = 1; s.q['111a'] = T.learn(null, false, '2027-01-01'); s.t['1.1.1'] = [0]; s.days['2027-01-01'] = 1; s.mocks = [{ d: '2027-01-02', s: 8, n: 16 }];
   s.run = { ids: ['111d', '112a'], i: 0, seed: 5, sel: [1], done: '', title: '練習', back: 'practice', lesson: '', ok: [], miss: [] }; const ids = T.mock(3); s.mock = { ids, seed: 3, sel: { [ids[0]]: [1] }, end: 123, i: 2, flag: { [ids[1]]: 1 } }; s.last = { ids, seed: 3, sel: {}, d: '2027-01-02' };
-  eq(T.clean(JSON.parse(JSON.stringify(s))), s, '記録の往復'); }
-eq(T.clean({ run: { ids: ['111a'], i: 0, seed: 1, sel: [1], done: 'ok' } }).run.done, '', '不正解を正解として読み込まない'); eq(T.clean({ date: '2027-02-30' }).date, '', 'ない日付');
+  for (const k of ['run', 'mock', 'last']) s[k].sig = T.sig(s[k].ids);
+  eq(T.clean(JSON.parse(JSON.stringify(s))), s, '記録の往復');
+  const x = JSON.parse(JSON.stringify(s)); x.mock.sig++; x.run.sig++; eq([T.clean(x).mock, T.clean(x).run, T.clean(x).last?.sig], [null, null, s.last.sig], '問題が変わった途中の記録は使わない');
+  ok(!T.foreign(s) && !T.foreign({ ...s, app: undefined }) && T.foreign({ ...s, app: 'x' }) && T.foreign({ les: {}, q: { zzz: {} } }), '別のアプリの記録'); }
+eq(T.clean({ run: { ids: ['111a'], i: 0, seed: 1, sel: [1], done: 'ok' } }).run.done, '', '不正解を正解として読み込まない'); { const r = T.clean({ run: { ids: ['111a'], i: 0, seed: 1, sel: [1], done: 'ok', ok: ['111a'], miss: [] } }).run; eq([r.ok, r.miss], [[], []], '判定し直す問題を二重に数えない'); }
+eq(T.clean({ date: '2027-02-30' }).date, '', 'ない日付');
 
 // ---- 文章の決まり
 for (const s of [...T.questions.flatMap(q => [q.text, ...q.opts, ...q.why]), ...T.lessons.map(l => l.body)]) ok(!/[—→]|重要です|さまざまな|様々な|といえるでしょう/.test(s), '文章 ' + s.slice(0, 30));
-print(bad ? `${bad}件の誤り（全${cnt}件）` : `すべて合格（${cnt}件）`); if (bad) quit(1);
+// 答えの控え。うっかり変えたり消したりしたら失敗にする。答えを意図して変えたときは、確かめてから HASH を書き換える
+{ const HASH = -1244060956; let h = 0; for (const c of JSON.stringify(T.questions.map(q => [q.id, q.ans.map(i => q.opts[i])]))) h = (Math.imul(h, 31) + c.codePointAt(0)) | 0; ok(h === HASH, '答えが変わった（今の値 ' + h + '）'); }
+print(bad ? `${bad}件の誤り（全${cnt}件）` : `すべて合格（${cnt}件）`); 
+if (bad) throw 'test NG'; // この jsc は quit(1) でも 0 で終わるので、例外で失敗にする
