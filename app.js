@@ -2,6 +2,8 @@
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const main = $('#main'), KEY = 'aws-clf-v1', L = 'ABCDE';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// 一覧に出す短い文。60文字を超えるときは「…」を付ける
+const brief = t => { const s = t.split('\n')[0]; return s.length > 60 ? s.slice(0, 59) + '…' : s; };
 // ほかの学習アプリ。Javaは、できたらここに足す
 const APPS = [['テスト仕様書ドリル', 'JSTQB Foundation Level', 'https://mizbas.github.io/jstqb-app/'], ['簿記の伝票ドリル', '日商簿記3級', 'https://mizbas.github.io/boki-app/']];
 
@@ -60,7 +62,7 @@ const finish = () => {
   const n = r.ids.length, seen = n - r.ok.length - r.miss.length, li = T.lessons.findIndex(l => l.id === r.lesson), nx = li >= 0 && T.lessons[li + 1];
   history.replaceState(null, '', '#' + r.back); again = r.miss; nav(); screen = 'done';
   put(`<div class="wrap"><h1>${n}問中${r.ok.length}問正解</h1><p>${r.miss.length ? `${r.miss.length}問を間違えました。明日の復習に入れてあります。` : ''}${seen ? `答えを見た問題は${seen}問です。` : ''}${!r.miss.length && !seen ? '全問正解です。' : ''}</p>
-  ${r.miss.length ? `<ul class="rows">${r.miss.map(id => `<li><div class="r"><span class="t"><span class="n">${T.los[T.byId[id].lo]}</span><small>${esc(T.byId[id].text.split('\n')[0].slice(0, 60))}</small></span><span class="v w">否</span></div></li>`).join('')}</ul>` : ''}
+  ${r.miss.length ? `<ul class="rows">${r.miss.map(id => `<li><div class="r"><span class="t"><span class="n">${T.los[T.byId[id].lo]}</span><small>${esc(brief(T.byId[id].text))}</small></span><span class="v w">否</span></div></li>`).join('')}</ul>` : ''}
   <div class="acts">${r.miss.length ? '<button class="btn main" data-do="again">間違えた問題をもう一度</button>' : ''}${nx ? `<a class="btn ${r.miss.length ? '' : 'main'}" href="#lesson-${nx.id}">次のレッスンへ</a>` : ''}<button class="btn" data-do="back">戻る</button></div></div>`);
 };
 let again = [];
